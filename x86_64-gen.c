@@ -315,11 +315,17 @@ static void gen_modrm_impl(int opcode, int ll, int op_reg_0, int r, Sym *sym, in
         orex(ll, r, op_reg_0, opcode), oad(0x80 | op_reg | r, 0);
         greloca(cur_text_section, sym, ind - 4, R_X86_64_TPOFF32, c);
 #else
-        o(0x64); /* fs segment prefix */
-        orex(ll, r, op_reg_0, opcode);
-	o(0x04 | op_reg); /* [sib] | destreg */
-	oad(0x25, 0);     /* disp32 (relocated) */
-	greloca(cur_text_section, sym, ind - 4, R_X86_64_TPOFF32, c);
+        r = get_reg(RC_INT);
+
+        /* mov sym@GOTTPOFF(%rip),r */
+        orex(1, 0, r, 0x8b);
+        o(0x05 + REG_VALUE(r) * 8);
+        greloca(cur_text_section, sym, ind, R_X86_64_GOTTPOFF, -4);
+        gen_le32(0);
+
+        /* access via %fs:(r) */
+        o(0x64);
+        gen_modrm_impl(opcode, ll, op_reg_0, r | VT_LVAL | TREG_MEM, NULL, c);
 #endif
         return;
     }
@@ -377,7 +383,7 @@ void load(int r, SValue *sv)
     SValue v1;
 
     fr = sv->r;
-    ft = sv->type.t & ~(VT_DEFSIGN|VT_VOLATILE|VT_CONSTANT);
+    ft = sv->type.t & ~(VT_DEFSIGN|VT_QUAL);
     fc = sv->c.i;
 
     if (fc != sv->c.i && (fr & VT_SYM))
@@ -481,11 +487,17 @@ void load(int r, SValue *sv)
                 gen_modrm64(0x8d, r, fr, sv->sym, fc);
 #else
                 if (sv->sym->type.t & VT_TLS) {
-                    /* mov fs:0, r */
-                    o(0x64), gen_modrm64(0x8b, r, VT_CONST, NULL, 0);
-                    /* add $tpoff,r */
-                    orex(1,0,r,0x81), oad(0xC0 | REG_VALUE(r), 0);
-                    greloca(cur_text_section, sv->sym, ind - 4, R_X86_64_TPOFF32, fc);
+                    /* mov sym@GOTTPOFF(%rip), r */
+                    orex(1, 0, r, 0x8b);
+                    o(0x05 + REG_VALUE(r) * 8);
+                    greloca(cur_text_section, sv->sym, ind, R_X86_64_GOTTPOFF, -4);
+                    gen_le32(0);
+                    /* add fs:0, r */
+                    o(0x64), gen_modrm64(0x03, r, VT_CONST, NULL, 0);
+                    if (fc) {
+                        /* add $offset, r */
+                        orex(1, r, 0, 0x81), oad(0xC0 | REG_VALUE(r), fc);
+                    }
                 } else if (sv->sym->type.t & VT_STATIC) {
                     orex(1,0,r,0x8d);
                     o(0x05 + REG_VALUE(r) * 8); /* lea xx(%rip), r */
@@ -1993,6 +2005,14 @@ void gen_opf(int op)
                 vswap();
                 fc = vtop->c.i; /* bcheck may have saved previous vtop[-1] */
             }
+
+            /* TLS addressing needs several instructions, so it cannot be
+               used as a memory operand once the opcode prefix is emitted. */
+            if ((vtop->r & VT_LVAL) && vtop->sym
+                && (vtop->sym->type.t & VT_TLS)) {
+                gv(RC_FLOAT);
+                fc = 0;
+            }
             
             if ((ft & VT_BTYPE) == VT_DOUBLE) {
                 o(0xf2);
@@ -2121,17 +2141,14 @@ void gen_cvt_ftoi(int t)
     ft = vtop->type.t;
     bt = ft & VT_BTYPE;
     if (bt == VT_LDOUBLE) {
-	if (t != VT_INT) {
-	    vpush_helper_func(TOK___fixxfdi);
-	    vswap();
-	    gfunc_call(1);
-	    vpushi(0);
-	    vtop->r = REG_IRET;
+        vpush_helper_func(TOK___fixxfdi);
+        vswap();
+        gfunc_call(1);
+        vpushi(0);
+        vtop->r = REG_IRET;
+        if (t != VT_INT)
 	    vtop->r2 = REG_IRE2;
-	    return;
-	}
-        gen_cvt_ftof(VT_DOUBLE);
-        bt = VT_DOUBLE;
+        return;
     }
 
     gv(RC_FLOAT);

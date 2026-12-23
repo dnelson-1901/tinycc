@@ -436,8 +436,16 @@ executable, TCC also enables base relocation emission for Windows ASLR.
 @item -Wl,-Bsymbolic
 Set DT_SYMBOLIC tag.
 
+@item -Wl,-z,noexecstack
+Emit a read/write @code{PT_GNU_STACK} header for ELF executables and
+shared libraries.  This overrides executable stack requests in input
+objects and works even when no object has a @code{.note.GNU-stack} section.
+
 @item -Wl,-(no-)whole-archive
 Turn on/off linking of all objects in archives.
+
+@item -Wl,-version-script=version-scriptfile
+Specify the name of a version script to the linker.
 
 @end table
 
@@ -892,7 +900,8 @@ where it is a string literal).
 @item The @code{__alignof__} keyword can be used as @code{sizeof}
 to get the alignment of a type or an expression.
 
-@item The @code{typeof(x)} returns the type of @code{x}.
+@item @code{typeof(x)} returns the type of @code{x}. The C23 operator
+@code{typeof_unqual(x)} gives the non-atomic, unqualified version of that type.
 @code{x} is an expression or a type.
 
 @item Computed gotos: @code{&&label} returns a pointer of type

@@ -628,6 +628,7 @@ typedef struct DLLReference {
 #define TYPE_DIRECT    2 /* type with variable */
 #define TYPE_PARAM     4 /* type declares function parameter */
 #define TYPE_NEST      8 /* nested call to post_type */
+#define TYPE_REF      16 /* postfix declarator constructs a pointer's referenced type */
 
 #define IO_BUF_SIZE 8192
 
@@ -742,6 +743,7 @@ struct TCCState {
     unsigned char rdynamic; /* if true, all symbols are exported */
     unsigned char symbolic; /* if true, resolve symbols in the current module first */
     unsigned char znodelete; /* Set DF_1_NODELETE in dynamic section */
+    unsigned char noexecstack; /* Force a non-executable PT_GNU_STACK */
     unsigned char filetype; /* file type for compilation (NONE,C,ASM) */
     unsigned char optimize; /* only to #define __OPTIMIZE__ */
     unsigned char option_pthread; /* -pthread option */
@@ -810,6 +812,7 @@ struct TCCState {
 
     char *tcc_lib_path; /* CONFIG_TCCDIR or -B option */
     char *soname; /* as specified on the command line (-soname) */
+    char *version_script; /* as specified on the command line (-Wl,-version-script=) */
     char *rpath; /* as specified on the command line (-Wl,-rpath=) */
     char *elfint; /* -Wl,-I... on command line */
     char *elf_entryname; /* "_start" unless set */
@@ -913,6 +916,7 @@ struct TCCState {
     Section *eh_frame_section;
     Section *eh_frame_hdr_section;
     unsigned long eh_start;
+    unsigned char eh_frame_ended;
     /* debug sections */
     Section *stab_section;
     Section *dwarf_info_section;
@@ -935,6 +939,7 @@ struct TCCState {
     #define qrel s1->qrel
 
     addr_t tls_start, tls_end;
+    int seen_execstack;
 
 #ifdef TCC_TARGET_RISCV64
     struct pcrel_hi { addr_t addr, val; } **pcrel_hi_entries;
@@ -968,9 +973,12 @@ struct TCCState {
     struct sym_version *sym_versions;
     int nb_sym_to_version;
     int *sym_to_version;
+    struct version_def *ver_def;
     int dt_verneednum;
+    int dt_verdefnum;
     Section *versym_section;
     Section *verneed_section;
+    Section *verdef_section;
 #endif
 
 #ifdef TCC_IS_NATIVE
@@ -1067,6 +1075,9 @@ struct filespec {
 #define VT_VOLATILE    0x0200  /* volatile modifier */
 #define VT_VLA         0x0400  /* VLA type (also has VT_PTR and VT_ARRAY) */
 #define VT_LONG        0x0800  /* long type (also has VT_INT rsp. VT_LLONG) */
+
+#define VT_QUAL        (VT_CONSTANT | VT_VOLATILE)
+#define VT_ARRAY_MASK  (VT_ARRAY | VT_VLA)
 
 /* storage */
 #define VT_EXTERN  0x00001000  /* extern definition */

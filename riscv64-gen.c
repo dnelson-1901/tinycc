@@ -543,7 +543,7 @@ static void reg_pass_rec(CType *type, int *rc, int *fieldofs, int ofs)
 {
     if ((type->t & VT_BTYPE) == VT_STRUCT) {
         Sym *f;
-        if (type->ref->type.t == VT_UNION)
+        if (IS_UNION(type->ref->type.t))
           rc[0] = -1;
         else for (f = type->ref->next; f; f = f->next)
           reg_pass_rec(&f->type, rc, fieldofs, ofs + f->c);
@@ -601,7 +601,12 @@ ST_FUNC void gfunc_call(int nb_args)
 
     areg[0] = 0; /* int arg regs */
     areg[1] = 8; /* float arg regs */
-    sa = vtop[-nb_args].type.ref->next;
+    /* For an indirect result, match the hidden pointer with the return
+       type so it does not consume the first named parameter. */
+    sa = vtop[-nb_args].type.ref;
+    if ((sa->type.t & VT_BTYPE) != VT_STRUCT
+        || type_size(&sa->type, &align) <= 2 * XLEN)
+        sa = sa->next;
     for (i = 0; i < nb_args; i++) {
         int nregs, byref = 0, tempofs;
         int prc[3], fieldofs[3];
